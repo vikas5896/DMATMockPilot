@@ -1,7 +1,7 @@
 /**
  * The three ways to work with us (shown on /plans and the home page).
- * Pack prices are live: write {section-pack}, {full-pack}, {full-pack:base} or {packs-from} (see PriceText),
- * set the prices in Admin → Packs and offers in Admin → Promo codes.
+ * Prices are live: write {section-pack}, {full-pack}, {full-pack:base}, {packs-from} or {class-from} (see PriceText),
+ * set the prices in Admin → Packs / Live batches and offers in Admin → Promo codes.
  */
 export type Plan = {
   id: "mocks" | "classes" | "complete";
@@ -37,9 +37,9 @@ export const PLANS: Plan[] = [
     id: "classes",
     name: "Live Classes",
     tagline: "Learn the dMAT live, with a teacher who sat it.",
-    price: "Per course",
-    priceNote: "fee shown with each batch",
-    highlight: "Full Pack (worth {full-pack:base}) included free",
+    price: "{class-from}",
+    priceNote: "per live course · mock tests included",
+    highlight: "Mock tests worth {full-pack:base} included free",
     bullets: [
       "Live online dMAT courses with recordings",
       "Rules, shortcuts and timed drills for every section",
