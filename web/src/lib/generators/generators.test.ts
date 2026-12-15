@@ -148,7 +148,7 @@ describe("range-based equations (values decided by the 1–20 limit)", () => {
 
 // ---------- Figure sequences ----------
 describe("figure sequences", () => {
-  for (const d of LEVELS) {
+  for (const d of [...LEVELS, "very-high" as const]) {
     it(`${d}: 4 shown pictures, 3 distinct options per slot, no overlaps`, () => {
       for (const seed of SEEDS) {
         const { item, key } = generateFigureSequence(seed, d);
@@ -194,3 +194,16 @@ describe("subtests", () => {
     expect(performance.now() - t0).toBeLessThan(3000);
   });
 });
+
+describe("very hard figure sequences", () => {
+  it("always have 4 figures and at least one twist each", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const it = generateFigureSequence(seed, "very-high").item as FigureSequenceItem;
+      expect(it.difficulty).toBe("very-high");
+      for (const fr of it.shown) expect(fr).toHaveLength(4);
+      expect(new Set(it.shown[0].map((f) => f.shape)).size).toBe(4);
+      expect(it.explanation.split(". ").length).toBeGreaterThanOrEqual(4);
+    }
+  });
+});
+

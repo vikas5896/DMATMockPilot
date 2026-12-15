@@ -1,5 +1,5 @@
 import { SUBJECT_SET_COUNT } from "@/content/subject/set-count";
-import { TESTS, type TestKind } from "./tests";
+import { TESTS, type TestKind, type TestPlan } from "./tests";
 
 /**
  * The catalogue students see: Full Mocks 1–10 and section tests 1–10.
@@ -9,6 +9,8 @@ export const CATALOG_KINDS = ["full", "figure-sequences", "equations", "latin-sq
 export type CatalogKind = (typeof CATALOG_KINDS)[number];
 export const TESTS_PER_KIND = 10;
 export const FREE_NUMBERS = [1];
+/** Figure Sequences tests from this number on mix easy, medium, hard and very hard tasks (5 each, shuffled). */
+export const FS_MIXED_FROM = 3;
 
 export type CatalogTest = {
   id: string; // e.g. "full-1", "equations-3"
@@ -23,6 +25,8 @@ export type CatalogTest = {
   textSet: number;
   /** false while its Academic Module texts are not written yet: shown as "Coming soon" */
   available: boolean;
+  /** question plan for new attempts (see subtestsFor) */
+  plan?: TestPlan;
 };
 
 const usesTexts = (kind: CatalogKind) => kind === "full" || kind === "subject";
@@ -57,6 +61,7 @@ export function catalogTest(kind: CatalogKind, number: number): CatalogTest {
     minutes: minutesFor(kind),
     textSet: usesTexts(kind) ? number : 1,
     available: !usesTexts(kind) || number <= SUBJECT_SET_COUNT,
+    ...(kind === "figure-sequences" && number >= FS_MIXED_FROM ? { plan: "fs-mixed" as const } : {}),
   };
 }
 

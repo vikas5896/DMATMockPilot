@@ -39,12 +39,13 @@ export async function catalogStatuses(studentId: number): Promise<Record<string,
 /** The student's attempt for this test; created on first visit (one per student and test). */
 export async function getOrCreateAttempt(studentId: number, test: CatalogTest): Promise<AttemptRow> {
   const existing = await getAttempt(studentId, test.id);
-  // only opened, never started, and made for different texts (e.g. before new texts were added): start fresh
-  if (existing && !attemptStarted(existing) && ((existing.data as Attempt).textSet ?? 1) !== test.textSet) {
+  // only opened, never started, and made for other texts or an older question plan: start fresh
+  const stale = (d: Attempt) => (d.textSet ?? 1) !== test.textSet || d.plan !== test.plan;
+  if (existing && !attemptStarted(existing) && stale(existing.data as Attempt)) {
     const db = await getDb();
     await db
       .update(attempts)
-      .set({ data: newAttempt(test.kind, test.seed, test.textSet), updatedAt: new Date() })
+      .set({ data: newAttempt(test.kind, test.seed, test.textSet, test.plan), updatedAt: new Date() })
       .where(eq(attempts.id, existing.id));
     return (await getAttempt(studentId, test.id))!;
   }
@@ -52,7 +53,7 @@ export async function getOrCreateAttempt(studentId: number, test: CatalogTest): 
   const db = await getDb();
   await db
     .insert(attempts)
-    .values({ studentId, testId: test.id, data: newAttempt(test.kind, test.seed, test.textSet) })
+    .values({ studentId, testId: test.id, data: newAttempt(test.kind, test.seed, test.textSet, test.plan) })
     .onConflictDoNothing();
   return (await getAttempt(studentId, test.id))!;
 }
@@ -74,6 +75,7 @@ export async function saveAttemptData(
     data?.kind !== stored.kind ||
     data?.seed !== stored.seed ||
     (data?.textSet ?? 1) !== (stored.textSet ?? 1) ||
+    data?.plan !== stored.plan ||
     !Array.isArray(data.answers)
   ) {
     return { ok: false, error: "Invalid attempt data." };

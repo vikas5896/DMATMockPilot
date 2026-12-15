@@ -1,4 +1,6 @@
 export type Difficulty = "low" | "medium" | "high";
+/** Difficulty of one task in a test; "very-high" exists only for Figure Sequences challenge tests. */
+export type Level = Difficulty | "very-high";
 
 export type ItemType = "figure-sequence" | "equations" | "latin-square" | "passage-mcq";
 
@@ -20,7 +22,7 @@ export type FigureSequenceItem = {
   type: "figure-sequence";
   id: string;
   seed: number;
-  difficulty: Difficulty;
+  difficulty: Level;
   shown: Frame[]; // 4 frames
   /** options[0] = 3 candidates for the 5th picture, options[1] = for the 6th */
   options: [Frame[], Frame[]];
@@ -120,7 +122,7 @@ export type SubtestSpec = {
   count: number;
   timeSec: number;
   /** difficulty for each position, length = count */
-  difficultyPlan: Difficulty[];
+  difficultyPlan: Level[];
   /** optional question style per position (used by Equations: "standard" | "range") */
   stylePlan?: string[];
   instructions: { heading: string; lines: string[] };

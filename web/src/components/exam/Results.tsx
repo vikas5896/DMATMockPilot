@@ -9,7 +9,7 @@ import { BRAND, waHref } from "@/lib/brand";
 import { formatClock } from "./ExamChrome";
 import { ItemView } from "./ItemView";
 
-const DIFF_LABEL = { low: "Easy", medium: "Medium", high: "Hard" } as const;
+const DIFF_LABEL = { low: "Easy", medium: "Medium", high: "Hard", "very-high": "Very hard" } as const;
 
 export function Results({
   attempt,
@@ -83,8 +83,9 @@ export function Results({
                 {scores[s].answered} answered · {formatClock(attempt.usedMs[s])} used of {spec.timeSec / 60}:00
               </p>
               <div className="mt-3 flex gap-2 text-xs">
-                {(["low", "medium", "high"] as const).map((d) => {
+                {(["low", "medium", "high", "very-high"] as const).map((d) => {
                   const idx = items[s].map((g, i) => (g.item.difficulty === d ? i : -1)).filter((i) => i >= 0);
+                  if (d === "very-high" && idx.length === 0) return null;
                   const ok = idx.filter((i) => isCorrect(items[s][i].key, attempt.answers[s][i] ?? undefined)).length;
                   return (
                     <span key={d} className="rounded bg-zinc-100 px-2 py-1">

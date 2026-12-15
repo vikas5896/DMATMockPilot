@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { childSeed } from "@/lib/rng";
 import { buildSubtest } from "@/lib/generators";
 import { isAnswered } from "@/lib/exam/scoring";
-import { afterSubtest, TESTS, type Attempt } from "@/lib/exam/tests";
+import { afterSubtest, subtestsFor, TESTS, type Attempt } from "@/lib/exam/tests";
 import { saveAttemptAction } from "@/app/test/actions";
 import type { Answer, EquationsItem, PassageMcqItem } from "@/lib/exam/types";
 import { SubjectTextView } from "@/components/subject/SubjectTextView";
@@ -33,8 +33,11 @@ function AttemptView({ testId, testTitle, initial }: { testId: string; testTitle
   const seed = attempt.seed;
 
   const items = useMemo(
-    () => test.subtests.map((spec, i) => buildSubtest(spec, childSeed(seed, i + 1), attempt.textSet ?? 1)),
-    [seed, test.subtests, attempt.textSet],
+    () =>
+      subtestsFor({ kind: attempt.kind, seed, plan: attempt.plan }).map((spec, i) =>
+        buildSubtest(spec, childSeed(seed, i + 1), attempt.textSet ?? 1),
+      ),
+    [seed, attempt.kind, attempt.plan, attempt.textSet],
   );
 
   const update = useCallback((fn: (a: Attempt) => Attempt) => {

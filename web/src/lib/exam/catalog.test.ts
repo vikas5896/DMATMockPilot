@@ -3,7 +3,8 @@ import { buildSubtest } from "@/lib/generators";
 import { childSeed } from "@/lib/rng";
 import { CATALOG, catalogTest, parseTestId } from "./catalog";
 import { scoreAttempt } from "./score-attempt";
-import { newAttempt, TESTS } from "./tests";
+import { newAttempt, subtestsFor, TESTS } from "./tests";
+import { FIGURE_SEQUENCES } from "./blueprint";
 
 describe("test catalogue", () => {
   it("has 5 test types × 10 tests, with only test 1 free", () => {
@@ -44,3 +45,37 @@ describe("server-side scoring", () => {
     expect(max).toBe(60 + TESTS.subject.subtests[0].count);
   });
 });
+
+describe("Figure Sequences challenge plan", () => {
+  it("tests 1–2 keep the rising plan; tests 3–10 mix 5 easy, 5 medium, 5 hard and 5 very hard", () => {
+    for (let n = 1; n <= 10; n++) {
+      const t = catalogTest("figure-sequences", n);
+      const a = newAttempt(t.kind, t.seed, t.textSet, t.plan);
+      const plan = subtestsFor(a)[0].difficultyPlan;
+      if (n < 3) {
+        expect(t.plan).toBeUndefined();
+        expect(plan).toEqual(FIGURE_SEQUENCES.difficultyPlan);
+        continue;
+      }
+      expect(t.plan).toBe("fs-mixed");
+      for (const d of ["low", "medium", "high", "very-high"]) expect(plan.filter((x) => x === d)).toHaveLength(5);
+      // shuffled, not grouped by level
+      const sorted = [...plan].sort((x, y) => ["low", "medium", "high", "very-high"].indexOf(x) - ["low", "medium", "high", "very-high"].indexOf(y));
+      expect(plan).not.toEqual(sorted);
+      const { max } = scoreAttempt(a);
+      expect(max).toBe(20);
+    }
+  });
+
+  it("attempts made before the plan existed keep their original questions", () => {
+    const t = catalogTest("figure-sequences", 5);
+    const old = newAttempt(t.kind, t.seed); // no plan stored
+    expect(subtestsFor(old)[0].difficultyPlan).toEqual(FIGURE_SEQUENCES.difficultyPlan);
+  });
+
+  it("other section tests never get the mixed plan", () => {
+    expect(catalogTest("equations", 5).plan).toBeUndefined();
+    expect(catalogTest("full", 5).plan).toBeUndefined();
+  });
+});
+

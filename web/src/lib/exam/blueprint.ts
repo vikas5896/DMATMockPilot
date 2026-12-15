@@ -1,5 +1,6 @@
 import { SUBJECT_QUESTION_COUNT, SUBJECT_TEXTS } from "@/content/subject";
-import type { Difficulty, ExamBlueprint, SubtestSpec } from "./types";
+import { createRng } from "@/lib/rng";
+import type { Difficulty, ExamBlueprint, Level, SubtestSpec } from "./types";
 
 /** 20 items rising in difficulty: 7 low, 7 medium, 6 high. */
 export const RISING_20: Difficulty[] = [
@@ -25,6 +26,15 @@ export const FIGURE_SEQUENCES: SubtestSpec = {
     ],
   },
 };
+
+/**
+ * Figure Sequences challenge plan (section tests 3–10): 5 easy, 5 medium, 5 hard and 5 very hard tasks,
+ * shuffled so the order does not give the level away. The shuffle is fixed by the test seed.
+ */
+export function mixedFigureSequences(seed: number): SubtestSpec {
+  const levels: Level[] = (["low", "medium", "high", "very-high"] as const).flatMap((d) => Array<Level>(5).fill(d));
+  return { ...FIGURE_SEQUENCES, difficultyPlan: createRng(seed ^ 0x5f3759df).shuffle(levels) };
+}
 
 export const EQUATIONS: SubtestSpec = {
   key: "equations",

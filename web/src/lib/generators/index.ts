@@ -1,5 +1,5 @@
 import { childSeed } from "../rng";
-import type { Difficulty, GeneratedItem, ItemType, SubtestSpec } from "../exam/types";
+import type { GeneratedItem, ItemType, Level, SubtestSpec } from "../exam/types";
 import { generateEquations, type EquationStyle } from "./equations";
 import { generateFigureSequence } from "./figureSequence";
 import { generateLatinSquare } from "./latinSquare";
@@ -7,13 +7,16 @@ import { buildSubjectItems } from "@/content/subject";
 
 type Generated = Exclude<ItemType, "passage-mcq">; // passage questions are authored, not generated
 
-const GENERATORS: Record<Generated, (seed: number, d: Difficulty, style?: string) => GeneratedItem> = {
+// only Figure Sequences has a "very hard" level; the others treat it as hard
+const base = (d: Level) => (d === "very-high" ? "high" : d);
+
+const GENERATORS: Record<Generated, (seed: number, d: Level, style?: string) => GeneratedItem> = {
   "figure-sequence": (seed, d) => generateFigureSequence(seed, d),
-  equations: (seed, d, style) => generateEquations(seed, d, (style as EquationStyle) ?? "standard"),
-  "latin-square": (seed, d) => generateLatinSquare(seed, d),
+  equations: (seed, d, style) => generateEquations(seed, base(d), (style as EquationStyle) ?? "standard"),
+  "latin-square": (seed, d) => generateLatinSquare(seed, base(d)),
 };
 
-export function generateItem(type: Generated, seed: number, difficulty: Difficulty, style?: string): GeneratedItem {
+export function generateItem(type: Generated, seed: number, difficulty: Level, style?: string): GeneratedItem {
   return GENERATORS[type](seed, difficulty, style);
 }
 

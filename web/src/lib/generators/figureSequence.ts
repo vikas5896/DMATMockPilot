@@ -6,6 +6,7 @@ import type {
   FigureSequenceItem,
   Frame,
   GeneratedItem,
+  Level,
   Shape,
 } from "../exam/types";
 
@@ -20,9 +21,10 @@ export const RING: [number, number][] = [
   [0, 0], [0, 1], [0, 2], [0, 3], [1, 3], [2, 3], [3, 3], [3, 2], [3, 1], [3, 0], [2, 0], [1, 0],
 ];
 
+/** grow: the step gets bigger each time, by growBy (default 1): e.g. 1, 3, 5, 7 when growBy = 2 */
 type Motion =
-  | { kind: "line"; dr: number; dc: number; step: number; grow: boolean }
-  | { kind: "ring"; dir: 1 | -1; step: number; grow: boolean }
+  | { kind: "line"; dr: number; dc: number; step: number; grow: boolean; growBy?: number }
+  | { kind: "ring"; dir: 1 | -1; step: number; grow: boolean; growBy?: number }
   | { kind: "static" };
 
 type Spec = {
@@ -31,6 +33,8 @@ type Spec = {
   start: { row: number; col: number };
   rot0: number;
   spin: number; // degrees per step: 0, 90, -90, 180
+  /** repeating turn pattern, e.g. [180, 90] = 180°, 90°, 180°, 90° …; overrides spin */
+  turns?: number[];
   motion: Motion;
 };
 
@@ -56,7 +60,7 @@ function simulate(spec: Spec): Figure[] {
     // transition f -> f+1
     const m = spec.motion;
     if (m.kind === "line") {
-      const steps = m.step + (m.grow ? f : 0);
+      const steps = m.step + (m.grow ? f * (m.growBy ?? 1) : 0);
       for (let s = 0; s < steps; s++) {
         if (row + dr < 0 || row + dr >= SIZE) dr = -dr;
         if (col + dc < 0 || col + dc >= SIZE) dc = -dc;
@@ -64,11 +68,11 @@ function simulate(spec: Spec): Figure[] {
         col += dc;
       }
     } else if (m.kind === "ring") {
-      const steps = m.step + (m.grow ? f : 0);
+      const steps = m.step + (m.grow ? f * (m.growBy ?? 1) : 0);
       ringIdx = (((ringIdx + m.dir * steps) % RING.length) + RING.length) % RING.length;
       [row, col] = RING[ringIdx];
     }
-    rot += spec.spin;
+    rot += spec.turns ? spec.turns[f % spec.turns.length] : spec.spin;
   }
   return out;
 }
@@ -122,6 +126,50 @@ function randomSpec(rng: Rng, k: Knobs, usedShapes: Set<string>): Spec {
   return { shape, colors, start, rot0: rng.pick([0, 90, 180, 270]), spin, motion };
 }
 
+/**
+ * Very hard: 4 figures, each with at least one extra twist (3-colour cycle, steps growing by 1 or 2, or an
+ * alternating turn pattern). Patterns repeat within the 3 visible steps (a, b, a / c0, c1, c2, c0), so the
+ * rule can be proven from pictures 1–4 alone.
+ */
+const TURN_PATTERNS = [[180, 90], [90, 180], [180, -90], [-90, 180], [90, -90]];
+
+function randomVeryHardSpec(rng: Rng, usedShapes: Set<string>): { spec: Spec; twists: number } {
+  const pool = [...SYMMETRIC, ...ORIENTED].filter((s) => !usedShapes.has(s));
+  const shape = rng.pick(pool);
+  usedShapes.add(shape);
+  let twists = 0;
+  const cycle = rng.chance(0.55);
+  const colors: FigColor[] = cycle ? rng.shuffle(COLORS).slice(0, 3) : [rng.pick(COLORS)];
+  if (cycle) twists++;
+  const grow = rng.chance(0.65);
+  const growBy = grow ? rng.pick([1, 2, 2]) : 1;
+  const step = grow ? rng.pick([1, 1, 2]) : rng.pick([1, 2, 3]);
+  if (grow) twists += growBy;
+  let motion: Motion;
+  let start: { row: number; col: number };
+  if (rng.chance(0.5)) {
+    const idx = rng.int(0, RING.length - 1);
+    start = { row: RING[idx][0], col: RING[idx][1] };
+    motion = { kind: "ring", dir: rng.chance(0.5) ? 1 : -1, step, grow, growBy };
+  } else {
+    const [dr, dc] = rng.pick(DIRS);
+    start = { row: rng.int(0, SIZE - 1), col: rng.int(0, SIZE - 1) };
+    motion = { kind: "line", dr, dc, step, grow, growBy };
+  }
+  let spin = 0;
+  let turns: number[] | undefined;
+  if (isOriented(shape)) {
+    if (rng.chance(0.6)) {
+      turns = rng.pick(TURN_PATTERNS);
+      twists += 2;
+    } else {
+      spin = rng.pick([90, -90, 180]);
+      twists++;
+    }
+  }
+  return { spec: { shape, colors, start, rot0: rng.pick([0, 90, 180, 270]), spin, turns, motion }, twists };
+}
+
 /** Every figure must visibly change each step, figures never overlap, and the line must not repeat early. */
 function valid(specs: Spec[], fr: Frame[]): boolean {
   if (!fr.every(noOverlap)) return false;
@@ -151,7 +199,14 @@ function mutations(rng: Rng, specs: Spec[]): Spec[][] {
       swap({ motion: { ...m, dir: m.dir === 1 ? -1 : 1 } });
       swap({ motion: { ...m, step: m.step + 1 } });
     }
-    if (s.spin !== 0) {
+    if ((m.kind === "line" || m.kind === "ring") && m.grow && (m.growBy ?? 1) > 1) {
+      swap({ motion: { ...m, growBy: 1 } });
+    }
+    if (s.turns) {
+      swap({ turns: undefined, spin: s.turns[0] });
+      swap({ turns: undefined, spin: s.turns[1] });
+      swap({ turns: [s.turns[1], s.turns[0]] });
+    } else if (s.spin !== 0) {
       swap({ spin: -s.spin });
       swap({ spin: s.spin === 180 ? 90 : 180 });
     } else if (isOriented(s.shape)) {
@@ -220,19 +275,25 @@ function describe(s: Spec): { text: string; rules: string[] } {
   const rules: string[] = [];
   const parts: string[] = [];
   const m = s.motion;
-  const stepWords = (step: number, grow: boolean) =>
-    grow ? `${step} field, then ${step + 1}, then ${step + 2} (one more each time)` : `${step} field${step > 1 ? "s" : ""} each time`;
+  const stepWords = (step: number, grow: boolean, by = 1) =>
+    grow
+      ? `${step} field${step > 1 ? "s" : ""}, then ${step + by}, then ${step + 2 * by} (${by === 1 ? "one" : by} more each time)`
+      : `${step} field${step > 1 ? "s" : ""} each time`;
   if (m.kind === "line") {
     const diag = m.dr !== 0 && m.dc !== 0;
-    parts.push(`moves ${DIR_NAME[`${m.dr},${m.dc}`]} by ${stepWords(m.step, m.grow)} and bounces off the edge`);
+    parts.push(`moves ${DIR_NAME[`${m.dr},${m.dc}`]} by ${stepWords(m.step, m.grow, m.growBy)} and bounces off the edge`);
     rules.push(diag ? "diagonal" : "straight", "bounce");
     if (m.grow) rules.push("growing-steps");
   } else if (m.kind === "ring") {
-    parts.push(`runs ${m.dir === 1 ? "clockwise" : "anticlockwise"} along the outer border by ${stepWords(m.step, m.grow)}`);
+    parts.push(`runs ${m.dir === 1 ? "clockwise" : "anticlockwise"} along the outer border by ${stepWords(m.step, m.grow, m.growBy)}`);
     rules.push("border-path");
     if (m.grow) rules.push("growing-steps");
   }
-  if (s.spin !== 0) {
+  const turnWord = (t: number) => (t === 180 ? "180°" : `90° ${t > 0 ? "clockwise" : "anticlockwise"}`);
+  if (s.turns) {
+    parts.push(`turns ${turnWord(s.turns[0])}, then ${turnWord(s.turns[1])}, and keeps alternating`);
+    rules.push("rotation", "turn-pattern");
+  } else if (s.spin !== 0) {
     parts.push(s.spin === 180 ? "turns 180°" : `turns 90° ${s.spin > 0 ? "clockwise" : "anticlockwise"}`);
     rules.push("rotation");
   }
@@ -244,13 +305,24 @@ function describe(s: Spec): { text: string; rules: string[] } {
 }
 
 // ---------- public ----------
-export function generateFigureSequence(seed: number, difficulty: Difficulty): GeneratedItem {
-  const rng = createRng(seed);
+function randomSpecs(rng: Rng, difficulty: Level): Spec[] | null {
+  const used = new Set<string>();
+  if (difficulty === "very-high") {
+    const made = Array.from({ length: 4 }, () => randomVeryHardSpec(rng, used));
+    // every figure has a twist, and the set as a whole is clearly harder than "hard"
+    if (made.some((m) => m.twists === 0) || made.reduce((n, m) => n + m.twists, 0) < 7) return null;
+    return made.map((m) => m.spec);
+  }
   const k = KNOBS[difficulty];
-  for (let attempt = 0; attempt < 500; attempt++) {
-    const count = rng.int(k.figures[0], k.figures[1]);
-    const used = new Set<string>();
-    const specs = Array.from({ length: count }, () => randomSpec(rng, k, used));
+  const count = rng.int(k.figures[0], k.figures[1]);
+  return Array.from({ length: count }, () => randomSpec(rng, k, used));
+}
+
+export function generateFigureSequence(seed: number, difficulty: Level): GeneratedItem {
+  const rng = createRng(seed);
+  for (let attempt = 0; attempt < 3000; attempt++) {
+    const specs = randomSpecs(rng, difficulty);
+    if (!specs) continue;
     const fr = frames(specs);
     if (!valid(specs, fr)) continue;
     const o5 = buildOptions(rng, specs, fr, 4);

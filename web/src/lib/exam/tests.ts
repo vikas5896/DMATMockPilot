@@ -1,4 +1,4 @@
-import { CORE_SUBTESTS, EQUATIONS, FIGURE_SEQUENCES, LATIN_SQUARES, SUBJECT_MODULE } from "./blueprint";
+import { CORE_SUBTESTS, EQUATIONS, FIGURE_SEQUENCES, LATIN_SQUARES, mixedFigureSequences, SUBJECT_MODULE } from "./blueprint";
 import type { Answer, SubtestSpec } from "./types";
 
 export type TestKind = "full" | "core" | "subject" | "figure-sequences" | "equations" | "latin-squares";
@@ -47,6 +47,16 @@ export const TESTS: Record<TestKind, TestDef> = {
   },
 };
 
+/** Question plans a test can use; attempts without a plan keep the original rising order. */
+export type TestPlan = "fs-mixed";
+
+/** The subtests of this attempt, with its plan applied. Use this, not TESTS[kind].subtests, to build items. */
+export function subtestsFor(a: Pick<Attempt, "kind" | "seed" | "plan">): SubtestSpec[] {
+  const subs = TESTS[a.kind].subtests;
+  if (a.plan === "fs-mixed" && a.kind === "figure-sequences") return [mixedFigureSequences(a.seed)];
+  return subs;
+}
+
 export const isTestKind = (k: string): k is TestKind => k in TESTS;
 
 export type Attempt = {
@@ -55,6 +65,8 @@ export type Attempt = {
   seed: number;
   /** Academic Module text set (missing in attempts made before sets existed = set 1) */
   textSet?: number;
+  /** question plan (missing = original plan), fixed when the attempt is created */
+  plan?: TestPlan;
   stage: number; // index of the current subtest
   status: "intro" | "running" | "break" | "finished";
   deadline: number | null; // epoch ms for the running subtest or the break
@@ -64,13 +76,14 @@ export type Attempt = {
   usedMs: number[]; // time used per subtest
 };
 
-export function newAttempt(kind: TestKind, seed: number, textSet = 1): Attempt {
+export function newAttempt(kind: TestKind, seed: number, textSet = 1, plan?: TestPlan): Attempt {
   const subs = TESTS[kind].subtests;
   return {
     v: 1,
     kind,
     seed,
     textSet,
+    ...(plan ? { plan } : {}),
     stage: 0,
     status: "intro",
     deadline: null,
