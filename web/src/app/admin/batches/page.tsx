@@ -109,7 +109,10 @@ async function Batches({ searchParams }: { searchParams: SP }) {
                 </td>
                 <td className="px-4 py-3">{STATUS[b.status]}</td>
                 <td className="px-4 py-3">{b.published ? "Shown" : <span className="text-zinc-400">Hidden</span>}</td>
-                <td className="px-4 py-3 text-right">
+                <td className="whitespace-nowrap px-4 py-3 text-right">
+                  <Link href={`/admin/batches/${b.slug}/students`} className="mr-4 font-semibold text-brand hover:underline">
+                    Dashboard
+                  </Link>
                   <Link href={`/admin/batches/${b.slug}`} className="font-semibold text-brand hover:underline">
                     Edit
                   </Link>

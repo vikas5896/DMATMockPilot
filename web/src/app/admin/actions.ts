@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import {
   accessRequests,
+  classEnrollments,
   EVALUATION_STATUSES,
   grants,
   LEAD_STATUSES,
@@ -340,4 +341,21 @@ export async function testRazorpayAction() {
   await requireAdmin();
   const r = await testRazorpayConnection();
   redirect(`/admin/payments?check=${r.ok ? "ok" : "fail"}&msg=${encodeURIComponent(r.message)}`);
+}
+
+// ---------- batch dashboard ----------
+export type ClearState = { error?: string };
+
+/**
+ * Removes every enrolment of a batch after it has ended. Only the enrolments go:
+ * student accounts, test attempts, payments and pack access are kept.
+ */
+export async function clearBatchEnrolmentsAction(prev: ClearState, fd: FormData): Promise<ClearState> {
+  await requireAdmin();
+  const slug = String(fd.get("slug") ?? "");
+  const typed = String(fd.get("confirm") ?? "").trim();
+  if (!slug || typed !== slug) return { error: `Type ${slug} exactly to confirm.` };
+  const db = await getDb();
+  const removed = await db.delete(classEnrollments).where(eq(classEnrollments.classSlug, slug)).returning({ id: classEnrollments.id });
+  redirect(`/admin/batches/${encodeURIComponent(slug)}/students?cleared=${removed.length}`);
 }
