@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import {
   accessRequests,
+  attempts,
   classEnrollments,
   EVALUATION_STATUSES,
   grants,
@@ -179,6 +180,23 @@ export async function revokeGrantAction(fd: FormData) {
   const db = await getDb();
   await db.update(grants).set({ revokedAt: new Date() }).where(eq(grants.id, id));
   redirect(`/admin/students/${studentId}`);
+}
+
+/**
+ * Let a student take a test again (e.g. submitted by mistake): deletes their attempt and its score.
+ * Opening the test then starts a fresh attempt with the same questions.
+ */
+export async function resetAttemptAction(fd: FormData) {
+  await requireAdmin();
+  const id = Number(fd.get("id"));
+  const studentId = Number(fd.get("studentId"));
+  if (!Number.isInteger(id) || !Number.isInteger(studentId)) return;
+  const db = await getDb();
+  const [gone] = await db
+    .delete(attempts)
+    .where(and(eq(attempts.id, id), eq(attempts.studentId, studentId)))
+    .returning({ testId: attempts.testId });
+  redirect(`/admin/students/${studentId}${gone ? `?reset=${encodeURIComponent(gone.testId)}` : ""}`);
 }
 
 // ---------- Complete Germany Plan approval ----------

@@ -2,7 +2,7 @@ import { desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { revokeGrantAction, setPlanApprovalAction } from "@/app/admin/actions";
+import { resetAttemptAction, revokeGrantAction, setPlanApprovalAction } from "@/app/admin/actions";
 import { AdminShell, Loading } from "@/components/admin/AdminShell";
 import { getDb } from "@/db";
 import { accessRequests, attempts, classEnrollments, grants, students } from "@/db/schema";
@@ -60,6 +60,11 @@ async function StudentDetail({ params, searchParams }: Props) {
           Approved for the Complete Germany Plan. We emailed the student the payment link.
         </p>
       )}
+      {typeof sp.reset === "string" && (
+        <p className="mb-4 rounded-md bg-emerald-50 px-4 py-2 text-sm text-emerald-800">
+          {parseTestId(sp.reset)?.title ?? sp.reset} was reset. The student can take it again now.
+        </p>
+      )}
       {sp.granted && (
         <p className="mb-4 rounded-md bg-emerald-50 px-4 py-2 text-sm text-emerald-800">
           Access granted. The tests are unlocked for this student now.
@@ -108,9 +113,25 @@ async function StudentDetail({ params, searchParams }: Props) {
             ) : (
               <ul className="mt-2 space-y-1">
                 {tests.map((t) => (
-                  <li key={t.id} className="flex justify-between gap-2">
-                    <span>{parseTestId(t.testId)?.title ?? t.testId}</span>
-                    <span className="font-semibold">{t.status === "completed" ? `${t.score}/${t.maxScore}` : "in progress"}</span>
+                  <li key={t.id}>
+                    <div className="flex justify-between gap-2">
+                      <span>{parseTestId(t.testId)?.title ?? t.testId}</span>
+                      <span className="font-semibold">{t.status === "completed" ? `${t.score}/${t.maxScore}` : "in progress"}</span>
+                    </div>
+                    <details className="text-xs">
+                      <summary className="cursor-pointer text-zinc-400 hover:text-red-700">Reset</summary>
+                      <form action={resetAttemptAction} className="mt-1 rounded border border-red-200 bg-red-50 p-2 text-red-800">
+                        <input type="hidden" name="id" value={t.id} />
+                        <input type="hidden" name="studentId" value={s.id} />
+                        <p>
+                          Deletes this attempt{t.status === "completed" ? ` and its score ${t.score}/${t.maxScore}` : ""}. The
+                          student can then take the test again (same questions). This cannot be undone.
+                        </p>
+                        <button className="mt-2 rounded bg-red-700 px-2 py-1 font-semibold text-white hover:bg-red-800">
+                          Reset this test
+                        </button>
+                      </form>
+                    </details>
                   </li>
                 ))}
               </ul>
