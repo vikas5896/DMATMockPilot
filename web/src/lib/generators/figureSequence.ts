@@ -33,16 +33,25 @@ type Spec = {
   start: { row: number; col: number };
   rot0: number;
   spin: number; // degrees per step: 0, 90, -90, 180
-  /** repeating turn pattern, e.g. [180, 90] = 180°, 90°, 180°, 90° …; overrides spin */
+  /** repeating turn pattern, e.g. [180, 90] = 180°, 90°, 180°, 90° …; overrides spin (version 1 only) */
   turns?: number[];
+  /** x + 1 turns: spin, then 2 × spin, then 3 × spin … (e.g. 90°, 180°, 270°) */
+  spinGrow?: boolean;
   motion: Motion;
 };
 
 const isOriented = (s: Shape) => ORIENTED.includes(s);
 const norm = (deg: number) => ((deg % 360) + 360) % 360;
 
+/**
+ * Question generator versions (stored on each attempt, so old attempts keep their questions):
+ * 1 = original. 2 = official rules: a diagonal mover turns back the same way at an edge (instead of bouncing
+ * off at an angle), and very hard rotations are constant or x + 1 turns only (no alternating turn patterns).
+ */
+export const FS_GEN = 2;
+
 /** Simulate all 6 frames of one figure. */
-function simulate(spec: Spec): Figure[] {
+function simulate(spec: Spec, gen = FS_GEN): Figure[] {
   const out: Figure[] = [];
   let { row, col } = spec.start;
   let dr = spec.motion.kind === "line" ? spec.motion.dr : 0;
@@ -62,8 +71,18 @@ function simulate(spec: Spec): Figure[] {
     if (m.kind === "line") {
       const steps = m.step + (m.grow ? f * (m.growBy ?? 1) : 0);
       for (let s = 0; s < steps; s++) {
-        if (row + dr < 0 || row + dr >= SIZE) dr = -dr;
-        if (col + dc < 0 || col + dc >= SIZE) dc = -dc;
+        const out = (r: number, c: number) => r < 0 || r >= SIZE || c < 0 || c >= SIZE;
+        if (gen >= 2) {
+          // official rule: at an edge the figure turns back along the same line
+          if (out(row + dr, col + dc)) {
+            dr = -dr;
+            dc = -dc;
+          }
+          if (out(row + dr, col + dc)) break; // a 1-field line: cannot move (rejected by valid)
+        } else {
+          if (row + dr < 0 || row + dr >= SIZE) dr = -dr;
+          if (col + dc < 0 || col + dc >= SIZE) dc = -dc;
+        }
         row += dr;
         col += dc;
       }
@@ -72,7 +91,7 @@ function simulate(spec: Spec): Figure[] {
       ringIdx = (((ringIdx + m.dir * steps) % RING.length) + RING.length) % RING.length;
       [row, col] = RING[ringIdx];
     }
-    rot += spec.turns ? spec.turns[f % spec.turns.length] : spec.spin;
+    rot += spec.turns ? spec.turns[f % spec.turns.length] : spec.spinGrow ? spec.spin * (f + 1) : spec.spin;
   }
   return out;
 }
@@ -81,8 +100,8 @@ const figKey = (f: Figure) => `${f.shape}|${f.color}|${f.row}|${f.col}|${f.rot}`
 export const frameKey = (fr: Frame) => fr.map(figKey).sort().join(";");
 const noOverlap = (fr: Frame) => new Set(fr.map((f) => `${f.row},${f.col}`)).size === fr.length;
 
-function frames(specs: Spec[]): Frame[] {
-  const per = specs.map(simulate);
+function frames(specs: Spec[], gen = FS_GEN): Frame[] {
+  const per = specs.map((s) => simulate(s, gen));
   return Array.from({ length: FRAMES }, (_, f) => per.map((figs) => figs[f]));
 }
 
@@ -133,7 +152,7 @@ function randomSpec(rng: Rng, k: Knobs, usedShapes: Set<string>): Spec {
  */
 const TURN_PATTERNS = [[180, 90], [90, 180], [180, -90], [-90, 180], [90, -90]];
 
-function randomVeryHardSpec(rng: Rng, usedShapes: Set<string>): { spec: Spec; twists: number } {
+function randomVeryHardSpec(rng: Rng, usedShapes: Set<string>, gen = FS_GEN): { spec: Spec; twists: number } {
   const pool = [...SYMMETRIC, ...ORIENTED].filter((s) => !usedShapes.has(s));
   const shape = rng.pick(pool);
   usedShapes.add(shape);
@@ -158,25 +177,34 @@ function randomVeryHardSpec(rng: Rng, usedShapes: Set<string>): { spec: Spec; tw
   }
   let spin = 0;
   let turns: number[] | undefined;
+  let spinGrow: boolean | undefined;
   if (isOriented(shape)) {
     if (rng.chance(0.6)) {
-      turns = rng.pick(TURN_PATTERNS);
+      if (gen >= 2) {
+        // x + 1 turns: 90°, 180°, 270° … (clockwise or anticlockwise)
+        spin = rng.pick([90, -90]);
+        spinGrow = true;
+      } else {
+        turns = rng.pick(TURN_PATTERNS);
+      }
       twists += 2;
     } else {
       spin = rng.pick([90, -90, 180]);
       twists++;
     }
   }
-  return { spec: { shape, colors, start, rot0: rng.pick([0, 90, 180, 270]), spin, turns, motion }, twists };
+  return { spec: { shape, colors, start, rot0: rng.pick([0, 90, 180, 270]), spin, turns, ...(spinGrow ? { spinGrow } : {}), motion }, twists };
 }
 
 /** Every figure must visibly change each step, figures never overlap, and the line must not repeat early. */
-function valid(specs: Spec[], fr: Frame[]): boolean {
+function valid(specs: Spec[], fr: Frame[], gen = FS_GEN): boolean {
   if (!fr.every(noOverlap)) return false;
   for (let f = 1; f < FRAMES; f++) {
     for (let i = 0; i < specs.length; i++) {
       const a = fr[f - 1][i], b = fr[f][i];
       if (a.row === b.row && a.col === b.col && a.rot === b.rot && a.color === b.color) return false;
+      // version 2: a moving figure really moves every step (no stuck 1-field diagonals, no 2-field ping-pong landing in place)
+      if (gen >= 2 && specs[i].motion.kind !== "static" && a.row === b.row && a.col === b.col) return false;
     }
   }
   const keys = fr.map(frameKey);
@@ -201,6 +229,9 @@ function mutations(rng: Rng, specs: Spec[]): Spec[][] {
     }
     if ((m.kind === "line" || m.kind === "ring") && m.grow && (m.growBy ?? 1) > 1) {
       swap({ motion: { ...m, growBy: 1 } });
+    }
+    if (s.spinGrow) {
+      swap({ spinGrow: undefined }); // forgets that the turn grows (x + 1)
     }
     if (s.turns) {
       swap({ turns: undefined, spin: s.turns[0] });
@@ -237,6 +268,7 @@ function buildOptions(
   specs: Spec[],
   truth: Frame[],
   f: number,
+  gen = FS_GEN,
 ): { options: Frame[]; answer: number } | null {
   const correct = truth[f];
   const ck = frameKey(correct);
@@ -250,7 +282,7 @@ function buildOptions(
     pool.push(fr);
   };
   for (const ms of rng.shuffle(mutations(rng, specs))) {
-    const alt = frames(ms);
+    const alt = frames(ms, gen);
     // a wrong rule that also explains the 4 shown pictures would be a second correct answer
     if (alt.slice(0, 4).map(frameKey).join("/") === shownKey) continue;
     add(alt[f]);
@@ -270,7 +302,7 @@ const DIR_NAME: Record<string, string> = {
   "-1,-1": "diagonally up-left", "-1,1": "diagonally up-right", "1,-1": "diagonally down-left", "1,1": "diagonally down-right",
 };
 
-function describe(s: Spec): { text: string; rules: string[] } {
+function describe(s: Spec, gen = FS_GEN): { text: string; rules: string[] } {
   const name = `${s.colors[0]} ${s.shape}`;
   const rules: string[] = [];
   const parts: string[] = [];
@@ -281,7 +313,8 @@ function describe(s: Spec): { text: string; rules: string[] } {
       : `${step} field${step > 1 ? "s" : ""} each time`;
   if (m.kind === "line") {
     const diag = m.dr !== 0 && m.dc !== 0;
-    parts.push(`moves ${DIR_NAME[`${m.dr},${m.dc}`]} by ${stepWords(m.step, m.grow, m.growBy)} and bounces off the edge`);
+    const edge = gen >= 2 && diag ? "turns back the same way at the edge" : "bounces off the edge";
+    parts.push(`moves ${DIR_NAME[`${m.dr},${m.dc}`]} by ${stepWords(m.step, m.grow, m.growBy)} and ${edge}`);
     rules.push(diag ? "diagonal" : "straight", "bounce");
     if (m.grow) rules.push("growing-steps");
   } else if (m.kind === "ring") {
@@ -293,6 +326,10 @@ function describe(s: Spec): { text: string; rules: string[] } {
   if (s.turns) {
     parts.push(`turns ${turnWord(s.turns[0])}, then ${turnWord(s.turns[1])}, and keeps alternating`);
     rules.push("rotation", "turn-pattern");
+  } else if (s.spinGrow) {
+    const w = s.spin > 0 ? "clockwise" : "anticlockwise";
+    parts.push(`turns ${w} by 90°, then 180°, then 270° (x + 1 turns)`);
+    rules.push("rotation", "growing-turns");
   } else if (s.spin !== 0) {
     parts.push(s.spin === 180 ? "turns 180°" : `turns 90° ${s.spin > 0 ? "clockwise" : "anticlockwise"}`);
     rules.push("rotation");
@@ -305,10 +342,10 @@ function describe(s: Spec): { text: string; rules: string[] } {
 }
 
 // ---------- public ----------
-function randomSpecs(rng: Rng, difficulty: Level): Spec[] | null {
+function randomSpecs(rng: Rng, difficulty: Level, gen: number): Spec[] | null {
   const used = new Set<string>();
   if (difficulty === "very-high") {
-    const made = Array.from({ length: 4 }, () => randomVeryHardSpec(rng, used));
+    const made = Array.from({ length: 4 }, () => randomVeryHardSpec(rng, used, gen));
     // every figure has a twist, and the set as a whole is clearly harder than "hard"
     if (made.some((m) => m.twists === 0) || made.reduce((n, m) => n + m.twists, 0) < 7) return null;
     return made.map((m) => m.spec);
@@ -318,17 +355,18 @@ function randomSpecs(rng: Rng, difficulty: Level): Spec[] | null {
   return Array.from({ length: count }, () => randomSpec(rng, k, used));
 }
 
-export function generateFigureSequence(seed: number, difficulty: Level): GeneratedItem {
+/** gen = question generator version of the attempt (see FS_GEN); old attempts pass 1 to keep their questions. */
+export function generateFigureSequence(seed: number, difficulty: Level, gen = FS_GEN): GeneratedItem {
   const rng = createRng(seed);
   for (let attempt = 0; attempt < 3000; attempt++) {
-    const specs = randomSpecs(rng, difficulty);
+    const specs = randomSpecs(rng, difficulty, gen);
     if (!specs) continue;
-    const fr = frames(specs);
-    if (!valid(specs, fr)) continue;
-    const o5 = buildOptions(rng, specs, fr, 4);
-    const o6 = buildOptions(rng, specs, fr, 5);
+    const fr = frames(specs, gen);
+    if (!valid(specs, fr, gen)) continue;
+    const o5 = buildOptions(rng, specs, fr, 4, gen);
+    const o6 = buildOptions(rng, specs, fr, 5, gen);
     if (!o5 || !o6) continue;
-    const described = specs.map(describe);
+    const described = specs.map((s) => describe(s, gen));
     const item: FigureSequenceItem = {
       type: "figure-sequence",
       id: `fs-${seed}-${difficulty}`,

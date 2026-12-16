@@ -1,4 +1,5 @@
 import { CORE_SUBTESTS, EQUATIONS, FIGURE_SEQUENCES, LATIN_SQUARES, mixedFigureSequences, SUBJECT_MODULE } from "./blueprint";
+import { FS_GEN } from "../generators/figureSequence";
 import type { Answer, SubtestSpec } from "./types";
 
 export type TestKind = "full" | "core" | "subject" | "figure-sequences" | "equations" | "latin-squares";
@@ -57,6 +58,9 @@ export function subtestsFor(a: Pick<Attempt, "kind" | "seed" | "plan">): Subtest
   return subs;
 }
 
+/** Generator version of an attempt: attempts from before versions existed are 1. */
+export const genOf = (a: Pick<Attempt, "gen">) => a.gen ?? 1;
+
 export const isTestKind = (k: string): k is TestKind => k in TESTS;
 
 export type Attempt = {
@@ -67,6 +71,8 @@ export type Attempt = {
   textSet?: number;
   /** question plan (missing = original plan), fixed when the attempt is created */
   plan?: TestPlan;
+  /** question generator version (missing = 1), fixed when the attempt is created; see FS_GEN */
+  gen?: number;
   stage: number; // index of the current subtest
   status: "intro" | "running" | "break" | "finished";
   deadline: number | null; // epoch ms for the running subtest or the break
@@ -84,6 +90,7 @@ export function newAttempt(kind: TestKind, seed: number, textSet = 1, plan?: Tes
     seed,
     textSet,
     ...(plan ? { plan } : {}),
+    gen: FS_GEN,
     stage: 0,
     status: "intro",
     deadline: null,

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { CORE_SUBTESTS, EQUATIONS } from "../exam/blueprint";
 import type { Difficulty, EquationsItem, FigureSequenceItem, LatinLetter, LatinSquareItem } from "../exam/types";
 import { generateEquations } from "./equations";
-import { frameKey, generateFigureSequence, SIZE } from "./figureSequence";
+import { __test as __fsTest, frameKey, generateFigureSequence, SIZE } from "./figureSequence";
+import { genOf } from "../exam/tests";
 import { buildSubtest } from "./index";
 import { deduce, generateLatinSquare, LETTERS } from "./latinSquare";
 
@@ -207,3 +208,27 @@ describe("very hard figure sequences", () => {
   });
 });
 
+
+describe("figure sequences version 2 (official rules)", () => {
+  it("a diagonal mover turns back the same way at an edge", () => {
+    const { simulate } = __fsTest;
+    const spec = { shape: "circle", colors: ["red"], start: { row: 3, col: 1 }, rot0: 0, spin: 0,
+      motion: { kind: "line", dr: -1, dc: 1, step: 1, grow: false } } as Parameters<typeof simulate>[0];
+    const cells = (gen: number) => simulate(spec, gen).map((f) => `${f.row},${f.col}`);
+    expect(cells(2)).toEqual(["3,1", "2,2", "1,3", "2,2", "3,1", "2,2"]);
+    expect(cells(1)[3]).toBe("0,2"); // version 1 bounced off at an angle
+  });
+
+  it("very hard rotations are constant or x + 1 turns, never alternating patterns", () => {
+    for (let seed = 1; seed <= 150; seed++) {
+      const it = generateFigureSequence(seed, "very-high").item as FigureSequenceItem;
+      expect(it.rulesUsed).not.toContain("turn-pattern");
+      expect(it.explanation).not.toMatch(/alternating/);
+    }
+  });
+
+  it("attempts without a version (made before) still get version 1 questions", () => {
+    expect(genOf({})).toBe(1);
+    expect(genOf({ gen: 2 })).toBe(2);
+  });
+});

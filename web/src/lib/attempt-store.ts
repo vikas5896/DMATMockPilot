@@ -4,7 +4,8 @@ import { getDb } from "@/db";
 import { attempts, type AttemptRow } from "@/db/schema";
 import type { CatalogTest } from "@/lib/exam/catalog";
 import { scoreAttempt } from "@/lib/exam/score-attempt";
-import { newAttempt, type Attempt } from "@/lib/exam/tests";
+import { FS_GEN } from "@/lib/generators/figureSequence";
+import { genOf, newAttempt, type Attempt } from "@/lib/exam/tests";
 
 export async function getAttempt(studentId: number, testId: string): Promise<AttemptRow | null> {
   const db = await getDb();
@@ -40,7 +41,7 @@ export async function catalogStatuses(studentId: number): Promise<Record<string,
 export async function getOrCreateAttempt(studentId: number, test: CatalogTest): Promise<AttemptRow> {
   const existing = await getAttempt(studentId, test.id);
   // only opened, never started, and made for other texts or an older question plan: start fresh
-  const stale = (d: Attempt) => (d.textSet ?? 1) !== test.textSet || d.plan !== test.plan;
+  const stale = (d: Attempt) => (d.textSet ?? 1) !== test.textSet || d.plan !== test.plan || genOf(d) !== FS_GEN;
   if (existing && !attemptStarted(existing) && stale(existing.data as Attempt)) {
     const db = await getDb();
     await db
@@ -76,6 +77,7 @@ export async function saveAttemptData(
     data?.seed !== stored.seed ||
     (data?.textSet ?? 1) !== (stored.textSet ?? 1) ||
     data?.plan !== stored.plan ||
+    genOf(data) !== genOf(stored) ||
     !Array.isArray(data.answers)
   ) {
     return { ok: false, error: "Invalid attempt data." };
