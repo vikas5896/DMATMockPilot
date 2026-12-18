@@ -49,14 +49,19 @@ export const TESTS: Record<TestKind, TestDef> = {
 };
 
 /** Question plans a test can use; attempts without a plan keep the original rising order. */
-export type TestPlan = "fs-mixed" | "fs-tricky";
+export type TestPlan = "fs-mixed" | "fs-tricky" | "fs-mixed-tricky";
 
 /** The subtests of this attempt, with its plan applied. Use this, not TESTS[kind].subtests, to build items. */
 export function subtestsFor(a: Pick<Attempt, "kind" | "seed" | "plan">): SubtestSpec[] {
   const subs = TESTS[a.kind].subtests;
   if (a.plan === "fs-mixed" && a.kind === "figure-sequences") return [mixedFigureSequences(a.seed)];
-  // tricky options: every wrong option has 2 or more mistakes (Figure Sequences Test 1)
+  // tricky options: every wrong option has 2 or more mistakes
   if (a.plan === "fs-tricky" && a.kind === "figure-sequences") return [{ ...subs[0], stylePlan: Array(subs[0].count).fill("tricky") }];
+  // both: mixed levels and tricky options (Figure Sequences Test 1)
+  if (a.plan === "fs-mixed-tricky" && a.kind === "figure-sequences") {
+    const mixed = mixedFigureSequences(a.seed);
+    return [{ ...mixed, stylePlan: Array(mixed.count).fill("tricky") }];
+  }
   return subs;
 }
 

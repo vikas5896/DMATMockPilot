@@ -47,19 +47,14 @@ describe("server-side scoring", () => {
 });
 
 describe("Figure Sequences challenge plan", () => {
-  it("tests 1–2 keep the rising order (Test 1 with tricky options); tests 3–10 mix 5 easy, 5 medium, 5 hard and 5 very hard", () => {
+  it("tests 1–10 mix 5 easy, 5 medium, 5 hard and 5 very hard; Test 1 also has tricky options", () => {
     for (let n = 1; n <= 10; n++) {
       const t = catalogTest("figure-sequences", n);
       const a = newAttempt(t.kind, t.seed, t.textSet, t.plan);
-      const plan = subtestsFor(a)[0].difficultyPlan;
-      if (n < 3) {
-        // Test 1: tricky options (2+ mistakes in every wrong option); Test 2: original
-        expect(t.plan).toBe(n === 1 ? "fs-tricky" : undefined);
-        expect(plan).toEqual(FIGURE_SEQUENCES.difficultyPlan);
-        expect(subtestsFor(a)[0].stylePlan).toEqual(n === 1 ? Array(20).fill("tricky") : undefined);
-        continue;
-      }
-      expect(t.plan).toBe("fs-mixed");
+      const spec = subtestsFor(a)[0];
+      const plan = spec.difficultyPlan;
+      expect(t.plan).toBe(n === 1 ? "fs-mixed-tricky" : "fs-mixed");
+      expect(spec.stylePlan).toEqual(n === 1 ? Array(20).fill("tricky") : undefined);
       for (const d of ["low", "medium", "high", "very-high"]) expect(plan.filter((x) => x === d)).toHaveLength(5);
       // shuffled, not grouped by level
       const sorted = [...plan].sort((x, y) => ["low", "medium", "high", "very-high"].indexOf(x) - ["low", "medium", "high", "very-high"].indexOf(y));

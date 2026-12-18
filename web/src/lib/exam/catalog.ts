@@ -10,9 +10,14 @@ export type CatalogKind = (typeof CATALOG_KINDS)[number];
 export const TESTS_PER_KIND = 10;
 export const FREE_NUMBERS = [1];
 /** Figure Sequences tests from this number on mix easy, medium, hard and very hard tasks (5 each, shuffled). */
-export const FS_MIXED_FROM = 3;
+export const FS_MIXED_FROM = 1;
 /** Figure Sequences tests whose wrong options have 2 or more mistakes each (no shortcut from comparing options). */
 export const FS_TRICKY = [1];
+
+function fsPlan(n: number): TestPlan | undefined {
+  const mixed = n >= FS_MIXED_FROM, tricky = FS_TRICKY.includes(n);
+  return mixed && tricky ? "fs-mixed-tricky" : mixed ? "fs-mixed" : tricky ? "fs-tricky" : undefined;
+}
 
 export type CatalogTest = {
   id: string; // e.g. "full-1", "equations-3"
@@ -63,8 +68,7 @@ export function catalogTest(kind: CatalogKind, number: number): CatalogTest {
     minutes: minutesFor(kind),
     textSet: usesTexts(kind) ? number : 1,
     available: !usesTexts(kind) || number <= SUBJECT_SET_COUNT,
-    ...(kind === "figure-sequences" && number >= FS_MIXED_FROM ? { plan: "fs-mixed" as const } : {}),
-    ...(kind === "figure-sequences" && FS_TRICKY.includes(number) ? { plan: "fs-tricky" as const } : {}),
+    ...(kind === "figure-sequences" ? { plan: fsPlan(number) } : {}),
   };
 }
 
