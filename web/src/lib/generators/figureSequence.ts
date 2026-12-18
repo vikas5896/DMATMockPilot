@@ -12,9 +12,20 @@ import type {
 
 export const SIZE = 4;
 const FRAMES = 6; // 4 shown + 2 to find
-const COLORS: FigColor[] = ["green", "blue", "red", "yellow"];
-const ORIENTED: Shape[] = ["arrow", "triangle"];
-const SYMMETRIC: Shape[] = ["diamond", "circle", "square"];
+const COLORS_V1: FigColor[] = ["green", "blue", "red", "yellow"];
+/** version 3 adds the other colours seen in the real exam */
+const COLORS_V4: FigColor[] = [...COLORS_V1, "white", "black", "pink", "orange"];
+const colorPool = (gen: number) => (gen >= 3 ? COLORS_V4 : COLORS_V1);
+const ORIENTED_V1: Shape[] = ["arrow", "triangle"];
+const SYMMETRIC_V1: Shape[] = ["diamond", "circle", "square"];
+/** version 3 adds shapes seen in the real exam (oriented ones can turn; the others look the same when turned) */
+const ORIENTED_V3: Shape[] = [...ORIENTED_V1, "lshape", "tshape", "pie", "crescent", "chevron", "trapezoid", "semicircle"];
+const SYMMETRIC_V3: Shape[] = [...SYMMETRIC_V1, "hexagon", "star", "cross", "pentagon"];
+const orientedPool = (gen: number) => (gen >= 3 ? ORIENTED_V3 : ORIENTED_V1);
+const symmetricPool = (gen: number) => (gen >= 3 ? SYMMETRIC_V3 : SYMMETRIC_V1);
+const SHAPE_NAME: Partial<Record<Shape, string>> = {
+  lshape: "L-shape", tshape: "T-shape", pie: "pac-man (circle with a mouth)", crescent: "crescent", semicircle: "half circle",
+};
 
 /** Outer ring of the 4×4 grid, clockwise from the top-left corner. */
 export const RING: [number, number][] = [
@@ -25,6 +36,8 @@ export const RING: [number, number][] = [
 type Motion =
   | { kind: "line"; dr: number; dc: number; step: number; grow: boolean; growBy?: number }
   | { kind: "ring"; dir: 1 | -1; step: number; grow: boolean; growBy?: number }
+  /** direction cycle (version 3): 1 field each time in the order dirs[0], dirs[1] …, then repeats */
+  | { kind: "cycle"; dirs: [number, number][] }
   | { kind: "static" };
 
 type Spec = {
@@ -40,15 +53,18 @@ type Spec = {
   motion: Motion;
 };
 
-const isOriented = (s: Shape) => ORIENTED.includes(s);
+const isOriented = (s: Shape) => ORIENTED_V3.includes(s);
 const norm = (deg: number) => ((deg % 360) + 360) % 360;
 
 /**
  * Question generator versions (stored on each attempt, so old attempts keep their questions):
  * 1 = original. 2 = official rules: a diagonal mover turns back the same way at an edge (instead of bouncing
  * off at an angle), and very hard rotations are constant or x + 1 turns only (no alternating turn patterns).
+ * 3 = more of the real exam: shapes hexagon, star, cross, pentagon, L-shape, T-shape, pac-man, crescent, chevron,
+ *     trapezoid, half circle; colours white, black, pink, orange; direction cycles (e.g. up → right → down → left);
+ *     hard tasks can use x + 2 steps and x + 1 turns; very hard tasks can use a 2-colour alternation.
  */
-export const FS_GEN = 2;
+export const FS_GEN = 3;
 
 /** Simulate all 6 frames of one figure. */
 function simulate(spec: Spec, gen = FS_GEN): Figure[] {
@@ -90,6 +106,10 @@ function simulate(spec: Spec, gen = FS_GEN): Figure[] {
       const steps = m.step + (m.grow ? f * (m.growBy ?? 1) : 0);
       ringIdx = (((ringIdx + m.dir * steps) % RING.length) + RING.length) % RING.length;
       [row, col] = RING[ringIdx];
+    } else if (m.kind === "cycle") {
+      const [dr2, dc2] = m.dirs[f % m.dirs.length];
+      row += dr2;
+      col += dc2;
     }
     rot += spec.turns ? spec.turns[f % spec.turns.length] : spec.spinGrow ? spec.spin * (f + 1) : spec.spin;
   }
@@ -110,18 +130,33 @@ const DIRS: [number, number][] = [
   [-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1],
 ];
 
-type Knobs = { figures: [number, number]; grow: number; spin: number; color: number; ring: number; bigStep: number };
+/** version 3 knobs: cycle = direction cycle, x2 = growing steps go 1, 3, 5 (x + 2), spinGrow = x + 1 turns */
+type Knobs = {
+  figures: [number, number]; grow: number; spin: number; color: number; ring: number; bigStep: number;
+  cycle: number; x2: number; spinGrow: number;
+};
 const KNOBS: Record<Difficulty, Knobs> = {
-  low: { figures: [1, 1], grow: 0, spin: 0.15, color: 0.2, ring: 0.3, bigStep: 0.15 },
-  medium: { figures: [1, 2], grow: 0.35, spin: 0.4, color: 0.35, ring: 0.35, bigStep: 0.25 },
-  high: { figures: [2, 3], grow: 0.4, spin: 0.5, color: 0.45, ring: 0.35, bigStep: 0.3 },
+  low: { figures: [1, 1], grow: 0, spin: 0.15, color: 0.2, ring: 0.3, bigStep: 0.15, cycle: 0, x2: 0, spinGrow: 0 },
+  medium: { figures: [1, 2], grow: 0.35, spin: 0.4, color: 0.35, ring: 0.35, bigStep: 0.25, cycle: 0.15, x2: 0, spinGrow: 0 },
+  high: { figures: [2, 3], grow: 0.4, spin: 0.5, color: 0.45, ring: 0.35, bigStep: 0.3, cycle: 0.2, x2: 0.35, spinGrow: 0.35 },
 };
 
-function randomSpec(rng: Rng, k: Knobs, usedShapes: Set<string>): Spec {
+/** direction cycles: the 4 straight directions as a loop, clockwise or anticlockwise, from any start */
+const UP: [number, number] = [-1, 0], RIGHT: [number, number] = [0, 1], DOWN: [number, number] = [1, 0], LEFT: [number, number] = [0, -1];
+const CW = [UP, RIGHT, DOWN, LEFT];
+function randomCycle(rng: Rng): [number, number][] {
+  const loop = rng.chance(0.5) ? CW : [...CW].reverse();
+  const k = rng.int(0, 3);
+  return [...loop.slice(k), ...loop.slice(0, k)];
+}
+
+function randomSpec(rng: Rng, k: Knobs, usedShapes: Set<string>, gen = FS_GEN): Spec {
+  const ORIENTED = orientedPool(gen);
   const wantSpin = rng.chance(k.spin);
-  const shapePool = (wantSpin ? ORIENTED : [...SYMMETRIC, ...ORIENTED]).filter((s) => !usedShapes.has(s));
+  const shapePool = (wantSpin ? ORIENTED : [...symmetricPool(gen), ...ORIENTED]).filter((s) => !usedShapes.has(s));
   const shape = rng.pick(shapePool.length ? shapePool : ORIENTED);
   usedShapes.add(shape);
+  const COLORS = colorPool(gen);
   const base = rng.pick(COLORS);
   const colors: FigColor[] = rng.chance(k.color)
     ? rng.chance(0.6)
@@ -130,19 +165,26 @@ function randomSpec(rng: Rng, k: Knobs, usedShapes: Set<string>): Spec {
     : [base];
   const grow = rng.chance(k.grow);
   const step = grow ? 1 : rng.chance(k.bigStep) ? 2 : 1;
+  const growBy = gen >= 3 && grow && rng.chance(k.x2) ? 2 : undefined;
   let motion: Motion;
   let start: { row: number; col: number };
-  if (rng.chance(k.ring)) {
+  if (gen >= 3 && rng.chance(k.cycle)) {
+    start = { row: rng.int(0, SIZE - 1), col: rng.int(0, SIZE - 1) };
+    motion = { kind: "cycle", dirs: randomCycle(rng) };
+  } else if (rng.chance(k.ring)) {
     const idx = rng.int(0, RING.length - 1);
     start = { row: RING[idx][0], col: RING[idx][1] };
-    motion = { kind: "ring", dir: rng.chance(0.5) ? 1 : -1, step, grow };
+    motion = { kind: "ring", dir: rng.chance(0.5) ? 1 : -1, step, grow, ...(growBy ? { growBy } : {}) };
   } else {
     const [dr, dc] = rng.pick(DIRS);
     start = { row: rng.int(0, SIZE - 1), col: rng.int(0, SIZE - 1) };
-    motion = { kind: "line", dr, dc, step, grow };
+    motion = { kind: "line", dr, dc, step, grow, ...(growBy ? { growBy } : {}) };
   }
-  const spin = isOriented(shape) && wantSpin ? rng.pick([90, -90, 180]) : 0;
-  return { shape, colors, start, rot0: rng.pick([0, 90, 180, 270]), spin, motion };
+  let spin = isOriented(shape) && wantSpin ? rng.pick([90, -90, 180]) : 0;
+  // version 3, hard: x + 1 turns (90°, 180°, 270° …)
+  const spinGrow = gen >= 3 && spin !== 0 && rng.chance(k.spinGrow);
+  if (spinGrow && spin === 180) spin = 90;
+  return { shape, colors, start, rot0: rng.pick([0, 90, 180, 270]), spin, ...(spinGrow ? { spinGrow } : {}), motion };
 }
 
 /**
@@ -153,12 +195,15 @@ function randomSpec(rng: Rng, k: Knobs, usedShapes: Set<string>): Spec {
 const TURN_PATTERNS = [[180, 90], [90, 180], [180, -90], [-90, 180], [90, -90]];
 
 function randomVeryHardSpec(rng: Rng, usedShapes: Set<string>, gen = FS_GEN): { spec: Spec; twists: number } {
-  const pool = [...SYMMETRIC, ...ORIENTED].filter((s) => !usedShapes.has(s));
+  const pool = [...symmetricPool(gen), ...orientedPool(gen)].filter((s) => !usedShapes.has(s));
   const shape = rng.pick(pool);
   usedShapes.add(shape);
   let twists = 0;
+  const COLORS = colorPool(gen);
   const cycle = rng.chance(0.55);
-  const colors: FigColor[] = cycle ? rng.shuffle(COLORS).slice(0, 3) : [rng.pick(COLORS)];
+  // version 3: the colour change can also be a 2-colour alternation
+  const nCol = gen >= 3 && cycle && rng.chance(0.4) ? 2 : 3;
+  const colors: FigColor[] = cycle ? rng.shuffle(COLORS).slice(0, nCol) : [rng.pick(COLORS)];
   if (cycle) twists++;
   const grow = rng.chance(0.65);
   const growBy = grow ? rng.pick([1, 2, 2]) : 1;
@@ -166,7 +211,13 @@ function randomVeryHardSpec(rng: Rng, usedShapes: Set<string>, gen = FS_GEN): { 
   if (grow) twists += growBy;
   let motion: Motion;
   let start: { row: number; col: number };
-  if (rng.chance(0.5)) {
+  if (gen >= 3 && rng.chance(0.2)) {
+    // direction cycle (1 field each time), replaces the growing step
+    start = { row: rng.int(0, SIZE - 1), col: rng.int(0, SIZE - 1) };
+    motion = { kind: "cycle", dirs: randomCycle(rng) };
+    if (grow) twists -= growBy;
+    twists++;
+  } else if (rng.chance(0.5)) {
     const idx = rng.int(0, RING.length - 1);
     start = { row: RING[idx][0], col: RING[idx][1] };
     motion = { kind: "ring", dir: rng.chance(0.5) ? 1 : -1, step, grow, growBy };
@@ -199,6 +250,8 @@ function randomVeryHardSpec(rng: Rng, usedShapes: Set<string>, gen = FS_GEN): { 
 /** Every figure must visibly change each step, figures never overlap, and the line must not repeat early. */
 function valid(specs: Spec[], fr: Frame[], gen = FS_GEN): boolean {
   if (!fr.every(noOverlap)) return false;
+  // a direction cycle can leave the grid (only possible from version 3)
+  if (fr.some((x) => x.some((g) => g.row < 0 || g.col < 0 || g.row >= SIZE || g.col >= SIZE))) return false;
   for (let f = 1; f < FRAMES; f++) {
     for (let i = 0; i < specs.length; i++) {
       const a = fr[f - 1][i], b = fr[f][i];
@@ -212,7 +265,7 @@ function valid(specs: Spec[], fr: Frame[], gen = FS_GEN): boolean {
 }
 
 // ---------- wrong options ----------
-function mutations(rng: Rng, specs: Spec[]): Spec[][] {
+function mutations(rng: Rng, specs: Spec[], gen = FS_GEN): Spec[][] {
   const out: Spec[][] = [];
   specs.forEach((s, i) => {
     const swap = (patch: Partial<Spec>) => out.push(specs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -226,6 +279,11 @@ function mutations(rng: Rng, specs: Spec[]): Spec[][] {
       swap({ motion: { ...m, grow: !m.grow } });
       swap({ motion: { ...m, dir: m.dir === 1 ? -1 : 1 } });
       swap({ motion: { ...m, step: m.step + 1 } });
+    } else if (m.kind === "cycle") {
+      // skips a direction / goes round the other way / repeats the same direction
+      swap({ motion: { ...m, dirs: [...m.dirs.slice(1), m.dirs[0]] } });
+      swap({ motion: { ...m, dirs: [m.dirs[0], ...m.dirs.slice(1).reverse()] } });
+      swap({ motion: { kind: "line", dr: m.dirs[0][0], dc: m.dirs[0][1], step: 1, grow: false } });
     }
     if ((m.kind === "line" || m.kind === "ring") && m.grow && (m.growBy ?? 1) > 1) {
       swap({ motion: { ...m, growBy: 1 } });
@@ -244,11 +302,14 @@ function mutations(rng: Rng, specs: Spec[]): Spec[][] {
       swap({ spin: rng.pick([90, -90]) });
     }
     if (s.colors.length > 1) swap({ colors: [...s.colors].reverse() });
+    if (gen >= 3 && s.colors.length > 2) swap({ colors: s.colors.slice(0, 2) }); // 3 colours mistaken for 2
+    if (gen >= 3 && s.spinGrow && s.motion.kind !== "static") swap({ spinGrow: undefined, spin: -s.spin });
   });
   return out;
 }
 
-function nudges(rng: Rng, fr: Frame): Frame[] {
+function nudges(rng: Rng, fr: Frame, gen = FS_GEN): Frame[] {
+  const COLORS = colorPool(gen);
   const out: Frame[] = [];
   fr.forEach((fig, i) => {
     for (const [dr, dc] of DIRS) {
@@ -281,18 +342,123 @@ function buildOptions(
     seen.add(k);
     pool.push(fr);
   };
-  for (const ms of rng.shuffle(mutations(rng, specs))) {
+  for (const ms of rng.shuffle(mutations(rng, specs, gen))) {
     const alt = frames(ms, gen);
     // a wrong rule that also explains the 4 shown pictures would be a second correct answer
     if (alt.slice(0, 4).map(frameKey).join("/") === shownKey) continue;
     add(alt[f]);
   }
-  for (const fr of nudges(rng, correct)) add(fr);
+  for (const fr of nudges(rng, correct, gen)) add(fr);
   if (pool.length < 2) return null;
   // pool starts with rule-based mistakes (most plausible), then small nudges
   const first = pool[0];
   const second = pool[1 + rng.int(0, Math.min(pool.length - 2, 3))];
   const options = rng.shuffle([correct, first, second]);
+  return { options, answer: options.findIndex((o) => frameKey(o) === ck) };
+}
+
+// ---------- tricky options: the options can't be used as a shortcut ----------
+type Attr = "pos" | "rot" | "color";
+const attrKey = (f: Figure, a: Attr) => (a === "pos" ? `${f.row},${f.col}` : a === "rot" ? `${f.rot}` : f.color);
+const withAttr = (f: Figure, a: Attr, src: Figure): Figure =>
+  a === "pos" ? { ...f, row: src.row, col: src.col } : a === "rot" ? { ...f, rot: src.rot } : { ...f, color: src.color };
+
+/**
+ * Wrong options with 2 or more mistakes each, built per "unit" (one attribute of one figure that changes in the
+ * row: its field, its turn or its colour). For each unit the 3 options show either 3 different states, a decoy
+ * (both wrong options agree on the same wrong state, so "pick what most options show" fails), or one wrong
+ * option keeping the right state. The correct option never wins the "most common state" vote, and with 2+
+ * figures, at least 3 figures (or all) look different across the options: every figure has to be traced.
+ * Returns null when the row has too few changing units (then the normal options are used).
+ */
+function trickyOptions(rng: Rng, specs: Spec[], truth: Frame[], f: number, gen: number): { options: Frame[]; answer: number } | null {
+  const correct = truth[f];
+  const n = correct.length;
+  const shownKey = truth.slice(0, 4).map(frameKey).join("/");
+  const shownKeys = new Set(truth.slice(0, 4).map(frameKey));
+  // units = attributes that change in the row
+  const units: { fig: number; attr: Attr; wrong: Figure[] }[] = [];
+  for (let i = 0; i < n; i++) {
+    for (const attr of ["pos", "rot", "color"] as Attr[]) {
+      if (new Set(truth.map((fr) => attrKey(fr[i], attr))).size > 1) units.push({ fig: i, attr, wrong: [] });
+    }
+  }
+  if (units.length < 2) return null;
+  const addWrong = (u: (typeof units)[number], src: Figure) => {
+    const k = attrKey(src, u.attr);
+    if (k === attrKey(correct[u.fig], u.attr) || u.wrong.some((w) => attrKey(w, u.attr) === k)) return;
+    u.wrong.push(src);
+  };
+  // rule mistakes first (most plausible) …
+  for (const ms of rng.shuffle(mutations(rng, specs, gen))) {
+    const alt = frames(ms, gen);
+    if (alt.slice(0, 4).map(frameKey).join("/") === shownKey) continue;
+    for (const u of units) addWrong(u, alt[f][u.fig]);
+  }
+  // … then small slips, only where a unit still has fewer than 2 wrong states
+  for (const u of units) {
+    const g = correct[u.fig];
+    if (u.wrong.length >= 2) continue;
+    if (u.attr === "pos") {
+      for (const [dr, dc] of rng.shuffle(DIRS)) {
+        const r = g.row + dr, c = g.col + dc;
+        if (r >= 0 && c >= 0 && r < SIZE && c < SIZE) addWrong(u, { ...g, row: r, col: c });
+      }
+    } else if (u.attr === "rot") {
+      for (const d of [90, 180, 270]) addWrong(u, { ...g, rot: norm(g.rot + d) });
+    } else {
+      // colours from the figure's own cycle first (a colour it never has is too easy to rule out)
+      for (const col of [...rng.shuffle(specs[u.fig].colors), ...rng.shuffle(colorPool(gen))]) addWrong(u, { ...g, color: col });
+    }
+  }
+  const usable = units.filter((u) => u.wrong.length > 0);
+  if (usable.length < 2) return null;
+  const figsVaried = Math.min(new Set(usable.map((u) => u.fig)).size, 3);
+  const ck = frameKey(correct);
+  let best: { a: Frame; b: Frame; splits: number } | null = null;
+  for (let t = 0; t < 600; t++) {
+    const a = correct.map((g) => ({ ...g }));
+    const b = correct.map((g) => ({ ...g }));
+    const kinds: string[] = [];
+    for (const u of usable) {
+      const choices = u.wrong.length >= 2 ? ["split", "split", "decoy", "oneA", "oneB"] : ["decoy", "oneA", "oneB"];
+      const kind = rng.pick(choices);
+      kinds.push(kind);
+      const [w1, w2] = rng.shuffle(u.wrong);
+      if (kind === "split") {
+        a[u.fig] = withAttr(a[u.fig], u.attr, w1);
+        b[u.fig] = withAttr(b[u.fig], u.attr, w2);
+      } else if (kind === "decoy") {
+        a[u.fig] = withAttr(a[u.fig], u.attr, w1);
+        b[u.fig] = withAttr(b[u.fig], u.attr, w1);
+      } else if (kind === "oneA") a[u.fig] = withAttr(a[u.fig], u.attr, w1);
+      else b[u.fig] = withAttr(b[u.fig], u.attr, w1);
+    }
+    const ka = frameKey(a), kb = frameKey(b);
+    if (!noOverlap(a) || !noOverlap(b) || new Set([ck, ka, kb]).size < 3 || shownKeys.has(ka) || shownKeys.has(kb)) continue;
+    const errs = (x: Frame) => usable.filter((u) => attrKey(x[u.fig], u.attr) !== attrKey(correct[u.fig], u.attr)).length;
+    if (errs(a) < 2 || errs(b) < 2) continue;
+    const opts = [correct, a, b];
+    const varied = new Set(usable.filter((u) => new Set(opts.map((o) => attrKey(o[u.fig], u.attr))).size > 1).map((u) => u.fig)).size;
+    if (varied < figsVaried) continue;
+    if (usable.length >= 3) {
+      if (!kinds.includes("decoy")) continue;
+      // "most common state" vote per unit: the correct option must not win it
+      const score = [0, 0, 0];
+      for (const u of usable) {
+        const ks = opts.map((o) => attrKey(o[u.fig], u.attr));
+        ks.forEach((k, j) => {
+          if (ks.filter((x) => x === k).length === 2) score[j]++;
+        });
+      }
+      if (score[0] >= Math.max(score[1], score[2])) continue;
+    }
+    const splits = kinds.filter((k) => k === "split").length;
+    if (!best || splits > best.splits) best = { a, b, splits };
+    if (splits >= 2) break;
+  }
+  if (!best) return null;
+  const options = rng.shuffle([correct, best.a, best.b]);
   return { options, answer: options.findIndex((o) => frameKey(o) === ck) };
 }
 
@@ -303,7 +469,7 @@ const DIR_NAME: Record<string, string> = {
 };
 
 function describe(s: Spec, gen = FS_GEN): { text: string; rules: string[] } {
-  const name = `${s.colors[0]} ${s.shape}`;
+  const name = `${s.colors[0]} ${SHAPE_NAME[s.shape] ?? s.shape}`;
   const rules: string[] = [];
   const parts: string[] = [];
   const m = s.motion;
@@ -317,6 +483,10 @@ function describe(s: Spec, gen = FS_GEN): { text: string; rules: string[] } {
     parts.push(`moves ${DIR_NAME[`${m.dr},${m.dc}`]} by ${stepWords(m.step, m.grow, m.growBy)} and ${edge}`);
     rules.push(diag ? "diagonal" : "straight", "bounce");
     if (m.grow) rules.push("growing-steps");
+  } else if (m.kind === "cycle") {
+    const order = m.dirs.map(([a, b]) => DIR_NAME[`${a},${b}`]).join(" → ");
+    parts.push(`moves 1 field each time in the order ${order}, then repeats`);
+    rules.push("direction-cycle");
   } else if (m.kind === "ring") {
     parts.push(`runs ${m.dir === 1 ? "clockwise" : "anticlockwise"} along the outer border by ${stepWords(m.step, m.grow, m.growBy)}`);
     rules.push("border-path");
@@ -352,19 +522,22 @@ function randomSpecs(rng: Rng, difficulty: Level, gen: number): Spec[] | null {
   }
   const k = KNOBS[difficulty];
   const count = rng.int(k.figures[0], k.figures[1]);
-  return Array.from({ length: count }, () => randomSpec(rng, k, used));
+  return Array.from({ length: count }, () => randomSpec(rng, k, used, gen));
 }
 
-/** gen = question generator version of the attempt (see FS_GEN); old attempts pass 1 to keep their questions. */
-export function generateFigureSequence(seed: number, difficulty: Level, gen = FS_GEN): GeneratedItem {
+/**
+ * gen = question generator version of the attempt (see FS_GEN); old attempts pass 1 to keep their questions.
+ * tricky = every wrong option has 2 or more mistakes, so comparing the options does not show what to trace.
+ */
+export function generateFigureSequence(seed: number, difficulty: Level, gen = FS_GEN, tricky = false): GeneratedItem {
   const rng = createRng(seed);
   for (let attempt = 0; attempt < 3000; attempt++) {
     const specs = randomSpecs(rng, difficulty, gen);
     if (!specs) continue;
     const fr = frames(specs, gen);
     if (!valid(specs, fr, gen)) continue;
-    const o5 = buildOptions(rng, specs, fr, 4, gen);
-    const o6 = buildOptions(rng, specs, fr, 5, gen);
+    const o5 = (tricky && trickyOptions(rng, specs, fr, 4, gen)) || buildOptions(rng, specs, fr, 4, gen);
+    const o6 = (tricky && trickyOptions(rng, specs, fr, 5, gen)) || buildOptions(rng, specs, fr, 5, gen);
     if (!o5 || !o6) continue;
     const described = specs.map((s) => describe(s, gen));
     const item: FigureSequenceItem = {

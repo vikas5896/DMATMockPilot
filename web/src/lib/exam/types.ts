@@ -5,8 +5,12 @@ export type Level = Difficulty | "very-high";
 export type ItemType = "figure-sequence" | "equations" | "latin-square" | "passage-mcq";
 
 // ---------- Figure Sequences ----------
-export type Shape = "diamond" | "circle" | "square" | "arrow" | "triangle";
-export type FigColor = "green" | "blue" | "red" | "yellow";
+export type Shape =
+  | "diamond" | "circle" | "square" | "arrow" | "triangle"
+  // added in question generator version 3
+  | "hexagon" | "star" | "cross" | "pentagon"
+  | "lshape" | "tshape" | "pie" | "crescent" | "chevron" | "trapezoid" | "semicircle";
+export type FigColor = "green" | "blue" | "red" | "yellow" | "white" | "black" | "pink" | "orange"; // last 4: version 3
 
 export type Figure = {
   shape: Shape;

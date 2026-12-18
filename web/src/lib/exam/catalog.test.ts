@@ -47,14 +47,16 @@ describe("server-side scoring", () => {
 });
 
 describe("Figure Sequences challenge plan", () => {
-  it("tests 1–2 keep the rising plan; tests 3–10 mix 5 easy, 5 medium, 5 hard and 5 very hard", () => {
+  it("tests 1–2 keep the rising order (Test 1 with tricky options); tests 3–10 mix 5 easy, 5 medium, 5 hard and 5 very hard", () => {
     for (let n = 1; n <= 10; n++) {
       const t = catalogTest("figure-sequences", n);
       const a = newAttempt(t.kind, t.seed, t.textSet, t.plan);
       const plan = subtestsFor(a)[0].difficultyPlan;
       if (n < 3) {
-        expect(t.plan).toBeUndefined();
+        // Test 1: tricky options (2+ mistakes in every wrong option); Test 2: original
+        expect(t.plan).toBe(n === 1 ? "fs-tricky" : undefined);
         expect(plan).toEqual(FIGURE_SEQUENCES.difficultyPlan);
+        expect(subtestsFor(a)[0].stylePlan).toEqual(n === 1 ? Array(20).fill("tricky") : undefined);
         continue;
       }
       expect(t.plan).toBe("fs-mixed");

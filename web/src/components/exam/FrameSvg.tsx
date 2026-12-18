@@ -7,7 +7,64 @@ export const FILL: Record<FigColor, string> = {
   blue: "#2563eb",
   red: "#d43c3c",
   yellow: "#e8b20c",
+  white: "#ffffff",
+  black: "#2b2f36",
+  pink: "#e64f9a",
+  orange: "#f08a24",
 };
+
+const pts = (p: [number, number][], k: number) => p.map(([x, y]) => `${(x * k).toFixed(2)},${(y * k).toFixed(2)}`).join(" ");
+const ring = (n: number, r: number, start: number) =>
+  Array.from({ length: n }, (_, i): [number, number] => {
+    const a = ((start + (360 / n) * i) * Math.PI) / 180;
+    return [r * Math.cos(a), r * Math.sin(a)];
+  });
+
+/** Shapes added in question generator version 3; oriented ones point UP at rot 0. */
+function NewShape({ kind, s, common }: { kind: Figure["shape"]; s: number; common: Record<string, string | number> }) {
+  switch (kind) {
+    case "hexagon":
+      return <polygon points={pts(ring(6, 1, 0), s)} {...common} />;
+    case "pentagon":
+      return <polygon points={pts(ring(5, 1, -90), s)} {...common} />;
+    case "star": {
+      const outer = ring(5, 1, -90), inner = ring(5, 0.45, -54);
+      return <polygon points={pts(outer.flatMap((o, i) => [o, inner[i]]), s)} {...common} />;
+    }
+    case "cross":
+      return (
+        <polygon
+          points={pts([[-0.34, -1], [0.34, -1], [0.34, -0.34], [1, -0.34], [1, 0.34], [0.34, 0.34], [0.34, 1], [-0.34, 1], [-0.34, 0.34], [-1, 0.34], [-1, -0.34], [-0.34, -0.34]], s)}
+          {...common}
+        />
+      );
+    case "lshape":
+      return <polygon points={pts([[-0.65, -1], [-0.15, -1], [-0.15, 0.5], [0.75, 0.5], [0.75, 1], [-0.65, 1]], s)} {...common} />;
+    case "tshape":
+      return <polygon points={pts([[-1, -1], [1, -1], [1, -0.5], [0.25, -0.5], [0.25, 1], [-0.25, 1], [-0.25, -0.5], [-1, -0.5]], s)} {...common} />;
+    case "chevron":
+      return <polygon points={pts([[0, -1], [1, 0.55], [0.55, 0.9], [0, 0.05], [-0.55, 0.9], [-1, 0.55]], s)} {...common} />;
+    case "trapezoid":
+      return <polygon points={pts([[-0.45, -0.7], [0.45, -0.7], [1, 0.7], [-1, 0.7]], s)} {...common} />;
+    case "pie": {
+      // circle with a 90° mouth pointing up
+      const r = s, x = (r * Math.SQRT1_2).toFixed(2);
+      return <path d={`M0,0 L${x},-${x} A${r},${r} 0 1 1 -${x},-${x} Z`} {...common} />;
+    }
+    case "crescent": {
+      // horns point up
+      const r = s, x = (0.9615 * r).toFixed(2), y = (-0.275 * r).toFixed(2);
+      return <path d={`M-${x},${y} A${r},${r} 0 1 0 ${x},${y} A${r},${r} 0 0 1 -${x},${y} Z`} {...common} />;
+    }
+    case "semicircle": {
+      // round side up
+      const r = s, y = (0.35 * r).toFixed(2);
+      return <path d={`M${-r},${y} A${r},${r} 0 0 1 ${r},${y} Z`} {...common} />;
+    }
+    default:
+      return null;
+  }
+}
 
 function FigureShape({ f }: { f: Figure }) {
   const cx = f.col * CELL + CELL / 2;
@@ -37,6 +94,8 @@ function FigureShape({ f }: { f: Figure }) {
         />
       );
       break;
+    default:
+      shape = <NewShape kind={f.shape} s={s} common={common} />;
   }
   return <g transform={`translate(${cx} ${cy}) rotate(${f.rot})`}>{shape}</g>;
 }

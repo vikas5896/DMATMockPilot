@@ -11,7 +11,7 @@ type Generated = Exclude<ItemType, "passage-mcq">; // passage questions are auth
 const base = (d: Level) => (d === "very-high" ? "high" : d);
 
 const GENERATORS: Record<Generated, (seed: number, d: Level, style?: string, gen?: number) => GeneratedItem> = {
-  "figure-sequence": (seed, d, _style, gen) => generateFigureSequence(seed, d, gen),
+  "figure-sequence": (seed, d, style, gen) => generateFigureSequence(seed, d, gen, style === "tricky"),
   equations: (seed, d, style) => generateEquations(seed, base(d), (style as EquationStyle) ?? "standard"),
   "latin-square": (seed, d) => generateLatinSquare(seed, base(d)),
 };

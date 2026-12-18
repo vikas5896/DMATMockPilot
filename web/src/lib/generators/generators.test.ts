@@ -232,3 +232,97 @@ describe("figure sequences version 2 (official rules)", () => {
     expect(genOf({ gen: 2 })).toBe(2);
   });
 });
+
+describe("figure sequences version 3 (more shapes) and tricky options", () => {
+  const NEW = ["hexagon", "star", "cross", "pentagon", "lshape", "tshape", "pie", "crescent", "chevron", "trapezoid", "semicircle"];
+  const levels = ["low", "medium", "high", "very-high"] as const;
+
+  it("version 3 uses the new exam shapes; versions 1 and 2 never do", () => {
+    const seen = new Set<string>();
+    for (const d of levels) {
+      for (let seed = 1; seed <= 120; seed++) {
+        for (const fr of (generateFigureSequence(seed, d, 3).item as FigureSequenceItem).shown) fr.forEach((f) => seen.add(f.shape));
+        for (const gen of [1, 2]) {
+          const old = generateFigureSequence(seed, d, gen).item as FigureSequenceItem;
+          for (const fr of old.shown) for (const f of fr) expect(NEW).not.toContain(f.shape);
+        }
+      }
+    }
+    for (const s of NEW) expect(seen).toContain(s);
+  });
+
+  it("tricky options: same pictures and answer rules, and every wrong option has 2 or more differences", () => {
+    let tricky = 0, total = 0;
+    for (const d of levels) {
+      for (let seed = 1; seed <= 150; seed++) {
+        const g = generateFigureSequence(seed, d, 3, true);
+        const it = g.item as FigureSequenceItem;
+        const key = g.key as { correct: [number, number] };
+        it.options.forEach((opts, slot) => {
+          total++;
+          const good = opts[key.correct[slot]];
+          const diffs = (o: (typeof opts)[number]) =>
+            o.reduce((n, f, i) => n + (f.row !== good[i].row || f.col !== good[i].col ? 1 : 0) + (f.rot !== good[i].rot ? 1 : 0) + (f.color !== good[i].color ? 1 : 0), 0);
+          const wrong = opts.filter((_, j) => j !== key.correct[slot]);
+          expect(new Set(opts.map(frameKey)).size).toBe(3);
+          if (wrong.every((o) => diffs(o) >= 2)) tricky++;
+        });
+      }
+    }
+    // single-figure rows with only one changing attribute fall back to normal options
+    expect(tricky / total).toBeGreaterThan(0.75);
+  });
+
+  it("tricky options keep the same shown pictures and the same correct 5th and 6th pictures", () => {
+    for (const d of levels) {
+      for (let seed = 1; seed <= 80; seed++) {
+        const a = generateFigureSequence(seed, d, 3);
+        const b = generateFigureSequence(seed, d, 3, true);
+        const ia = a.item as FigureSequenceItem, ib = b.item as FigureSequenceItem;
+        const ka = a.key as { correct: [number, number] }, kb = b.key as { correct: [number, number] };
+        expect(ib.shown.map(frameKey)).toEqual(ia.shown.map(frameKey));
+        for (const s of [0, 1]) expect(frameKey(ib.options[s][kb.correct[s]])).toBe(frameKey(ia.options[s][ka.correct[s]]));
+      }
+    }
+  });
+});
+
+describe("figure sequences version 3 rules", () => {
+  it("a direction cycle moves 1 field each time in its order, then repeats", () => {
+    const { simulate } = __fsTest;
+    const spec = { shape: "cross", colors: ["pink"], start: { row: 2, col: 1 }, rot0: 0, spin: 0,
+      motion: { kind: "cycle", dirs: [[-1, 0], [0, 1], [1, 0], [0, -1]] } } as Parameters<typeof simulate>[0];
+    expect(simulate(spec, 3).map((f) => `${f.row},${f.col}`)).toEqual(["2,1", "1,1", "1,2", "2,2", "2,1", "1,1"]);
+  });
+
+  it("hard tasks can use x + 2 steps, x + 1 turns and direction cycles; very hard ones 2-colour alternation", () => {
+    const texts = (d: "high" | "very-high") =>
+      Array.from({ length: 300 }, (_, s) => (generateFigureSequence(s + 1, d, 3).item as FigureSequenceItem).explanation).join(" ");
+    const hard = texts("high"), vh = texts("very-high");
+    expect(hard).toMatch(/2 more each time/);
+    expect(hard).toMatch(/x \+ 1 turns/);
+    expect(hard).toMatch(/in the order (up|down|left|right) →/);
+    expect(vh).toMatch(/changes colour in the order \w+ → \w+[,.]/);
+    expect(vh).toMatch(/white|black|pink|orange/);
+  });
+
+  it("every figure stays on the grid", () => {
+    for (const d of ["low", "medium", "high", "very-high"] as const) {
+      for (let seed = 1; seed <= 150; seed++) {
+        const it = generateFigureSequence(seed, d, 3).item as FigureSequenceItem;
+        for (const fr of [...it.shown, ...it.options.flat()]) {
+          for (const f of fr) expect(f.row >= 0 && f.col >= 0 && f.row < SIZE && f.col < SIZE).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("versions 1 and 2 never use the new colours or direction cycles", () => {
+    for (const gen of [1, 2]) {
+      for (let seed = 1; seed <= 100; seed++) {
+        const it = generateFigureSequence(seed, "very-high", gen).item as FigureSequenceItem;
+        expect(it.explanation).not.toMatch(/white|black|pink|orange|in the order (up|down|left|right) →/);
+      }
+    }
+  });
+});
